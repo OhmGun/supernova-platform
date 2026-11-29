@@ -5,8 +5,9 @@ if (!isset($_SESSION['login'])) {
     header("Location: login.php");
     exit;
 }
-$role = $_SESSION['role'] ?? 'readonly';
-$is_admin = ($role === 'admin');
+$role = $_SESSION['role'] ?? 'teknisi';
+$is_admin = in_array($role, ['superadmin', 'admin'], true);
+$is_superadmin = ($role === 'superadmin');
 $default_tab = 'dashboard';
 ?>
 <!DOCTYPE html>
@@ -33,6 +34,7 @@ $default_tab = 'dashboard';
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", "Segoe UI", Roboto, sans-serif;
     font-size: 14px; line-height: 1.5; padding-bottom: 40px;
     -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+    overflow-x: hidden;
   }
   header {
     background: rgba(18,18,24,.92);
@@ -53,6 +55,10 @@ $default_tab = 'dashboard';
   .container { max-width: 1240px; margin: 20px auto; padding: 0 16px; }
   .grid-main { display: grid; grid-template-columns: 5fr 7fr; gap: 20px; }
   .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  /* Kolom grid boleh menyusut (min-width:0) agar konten panjang (pre) tidak meluberkan halaman */
+  .grid-main > *, .two-col > *, .mon-grid > * { min-width: 0; }
+  pre { min-width: 0; max-width: 100%; }
+  @media (max-width: 1100px) { .grid-main { grid-template-columns: 1fr; } }
   .sec-label { display:flex; align-items:center; gap:8px; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.6px; color:var(--muted); margin:4px 0 10px; }
   .sec-label::after { content:''; flex:1; height:1px; background:rgba(255,255,255,.1); }
   .hint { font-size:11px; color:var(--muted); line-height:1.5; }
@@ -136,6 +142,8 @@ $default_tab = 'dashboard';
   .skel { background: linear-gradient(90deg, rgba(255,255,255,.06) 25%, rgba(255,255,255,.14) 50%, rgba(255,255,255,.06) 75%); background-size: 200% 100%; animation: shimmer 1.2s infinite; border-radius: 6px; height: 12px; }
   @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
   .quick-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+  /* Tombol aksi cepat boleh membungkus teks agar tidak keluar dari kartu di layar sempit */
+  .quick-grid .btn { white-space: normal; text-align: center; line-height: 1.3; }
   .bar-track { background: rgba(255,255,255,.1); height: 10px; border-radius: 6px; overflow: hidden; }
   .bar-fill { height: 100%; border-radius: 6px; transition: width .4s ease; }
   .mon-head { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .8px; padding: 8px 0; border-bottom: 1px solid var(--border); }
@@ -182,9 +190,8 @@ $default_tab = 'dashboard';
     border-radius: 99px; letter-spacing: 0.5px;
   }
 
-  <?php if (isset($_SESSION['role']) && $_SESSION['role'] === 'readonly'): ?>
   <?php if (!$is_admin): ?>  .admin-only { display: none !important; }<?php endif; ?>
-  <?php endif; ?>
+  <?php if (!$is_superadmin): ?>  .superadmin-only { display: none !important; }<?php endif; ?>
 
   /* ===== APPLE POLISH: depth, frosted glass & vibrancy ===== */
   header { border-bottom: 1px solid rgba(255,255,255,.08); }
@@ -258,6 +265,8 @@ $default_tab = 'dashboard';
   @media (max-width: 640px) { .container { padding: 14px 12px 40px; } }
 
   /* ===== RESPONSIF TABLET & HANDPHONE ===== */
+  /* Kontainer peta harus membentuk stacking context rendah agar tidak menutupi sidebar/modal */
+  #dash-map, #mon-map, #asset-map, #pick-map, #detail-map { position: relative; z-index: 0; }
   .mon-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
   @media (max-width: 1024px) {
     .container { padding: 16px 14px 40px; }
@@ -276,7 +285,7 @@ $default_tab = 'dashboard';
     .modal-card, .modal-card-lg { max-width: 94vw; max-height: 90vh; overflow-y: auto; }
     .card-header { flex-wrap: wrap; gap: 8px; }
     .btn { white-space: nowrap; }
-    #dash-map, #mon-map, #pick-map, #detail-map { height: 300px !important; }
+    #dash-map, #mon-map, #asset-map, #pick-map, #detail-map { height: 300px !important; }
     .term { max-height: 60vh; }
   }
   @media (max-width: 480px) {
@@ -315,8 +324,9 @@ $default_tab = 'dashboard';
       <button id="tab-mikrotik" class="nav-item" onclick="switchTab('mikrotik')"><i class="fa-solid fa-network-wired"></i> MikroTik PPPoE</button>
       <?php endif; ?>
       <button id="tab-pelanggan" class="nav-item" onclick="switchTab('pelanggan')"><i class="fa-solid fa-users"></i> Pelanggan <span class="chip" style="margin-left:auto; padding:1px 7px;" id="badge-count">0</span></button>
+      <button id="tab-asset" class="nav-item" onclick="switchTab('asset')"><i class="fa-solid fa-boxes-stacked"></i> Asset Jaringan</button>
       <button id="tab-monitoring" class="nav-item" onclick="switchTab('monitoring')"><i class="fa-solid fa-signal"></i> Monitoring</button>
-      <?php if ($_SESSION['role'] === 'admin'): ?>
+      <?php if ($is_superadmin): ?>
       <button id="tab-admin" class="nav-item" onclick="switchTab('admin')"><i class="fa-solid fa-gear"></i> Kelola Admin</button>
       <?php endif; ?>
     </nav>
@@ -325,7 +335,7 @@ $default_tab = 'dashboard';
         <div class="avatar"><?php echo strtoupper(substr(trim($_SESSION['username']), 0, 2)); ?></div>
         <div style="min-width:0;">
           <div style="font-size:13px; font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"><?php echo htmlspecialchars($_SESSION['username']); ?></div>
-          <div style="font-size:10.5px; color:var(--muted); text-transform:uppercase;"><?php echo htmlspecialchars($_SESSION['role']); ?></div>
+          <div style="font-size:10.5px; color:var(--muted); text-transform:uppercase;"><?php echo htmlspecialchars(($_SESSION['role'] === 'superadmin' ? 'Super Admin' : ($_SESSION['role'] === 'admin' ? 'Admin' : 'Teknisi'))); ?></div>
         </div>
       </div>
       <a href="logout.php" style="text-decoration:none;"><button class="nav-item logout"><i class="fa-solid fa-power-off"></i> Keluar</button></a>
@@ -394,7 +404,7 @@ $default_tab = 'dashboard';
         <button class="btn" style="padding:16px; background:rgba(48,209,88,.14); border:1px solid rgba(48,209,88,.35); color:#63e6a5; border-radius:14px; flex-direction:column; gap:6px;" onclick="switchTab('monitoring')"><i class="fa-solid fa-signal" style="font-size:18px;"></i>Monitoring Online/Offline</button>
         <button class="btn" style="padding:16px; background:rgba(255,159,10,.14); border:1px solid rgba(255,159,10,.35); color:#ffc15e; border-radius:14px; flex-direction:column; gap:6px;" onclick="scanOfflineONU()"><i class="fa-solid fa-magnifying-glass" style="font-size:18px;"></i>Scan ONU Offline / LOS</button>
         <button class="btn" style="padding:16px; background:rgba(10,132,255,.14); border:1px solid rgba(10,132,255,.35); color:#64D2FF; border-radius:14px; flex-direction:column; gap:6px;" onclick="switchTab('pelanggan')"><i class="fa-solid fa-users" style="font-size:18px;"></i>Data Pelanggan</button>
-        <?php if ($is_admin): ?>
+        <?php if ($is_superadmin): ?>
         <button class="btn" style="padding:16px; background:rgba(255,69,58,.14); border:1px solid rgba(255,69,58,.35); color:#ff8d86; border-radius:14px; flex-direction:column; gap:6px;" onclick="window.open('api.php?action=backup_db','_blank')"><i class="fa-solid fa-download" style="font-size:18px;"></i>Backup Database</button>
         <button class="btn" style="padding:16px; background:rgba(191,90,242,.14); border:1px solid rgba(191,90,242,.35); color:#d9a5f7; border-radius:14px; flex-direction:column; gap:6px;" onclick="switchTab('admin')"><i class="fa-solid fa-sliders" style="font-size:18px;"></i>Pengaturan</button>
         <?php endif; ?>
@@ -622,6 +632,60 @@ $default_tab = 'dashboard';
     </div>
   </div>
   
+  <!-- TAB: ASSET JARINGAN (ODP/ODC/OTB/OLT) -->
+  <div id="view-asset" class="hidden">
+    <div class="card" style="display:flex; flex-wrap:wrap; gap:10px; justify-content:space-between; align-items:center; margin-bottom:14px;">
+      <div style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; flex:1; min-width:0;">
+        <div style="flex:1; min-width:160px; position:relative;">
+          <input type="text" id="asset-search" placeholder="Cari nama / keterangan..." oninput="assetSearch()" style="width:100%; min-width:0; padding:8px 12px; border-radius:8px; border:1px solid var(--border); background:#0b1220; color:var(--text); font-size:12px;">
+        </div>
+        <select id="asset-filter-tipe" style="max-width:150px;" onchange="loadAssets()">
+          <option value="">Semua Tipe</option>
+          <option value="ODP">ODP</option>
+          <option value="ODC">ODC</option>
+          <option value="OTB">OTB</option>
+          <option value="OLT">OLT</option>
+          <option value="Router">Router</option>
+          <option value="Splitter">Splitter</option>
+          <option value="Lainnya">Lainnya</option>
+        </select>
+        <button class="btn btn-sm btn-muted" onclick="loadAssets()"><i class="fa-solid fa-magnifying-glass"></i> Cari</button>
+      </div>
+      <button class="btn btn-emerald admin-only" onclick="openAssetModal()"><i class="fa-solid fa-plus"></i> Tambah Asset</button>
+    </div>
+
+    <div class="card" style="padding:0; overflow:hidden; margin-bottom:14px;">
+      <div class="card-header" style="padding:12px 14px; margin:0; border-bottom:1px solid var(--border);">
+        <span class="card-title" style="margin:0; color:#64D2FF;"><i class="fa-solid fa-boxes-stacked"></i> Daftar Asset Jaringan</span>
+        <span class="chip" id="asset-count">0</span>
+      </div>
+      <div class="table-scroll" style="max-height:400px;">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:44px;">No.</th>
+              <th style="white-space:nowrap;">Tipe</th>
+              <th>Nama Asset</th>
+              <th>Keterangan</th>
+              <th style="white-space:nowrap;">Koordinat</th>
+              <th style="text-align:right">Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="asset-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title"><i class="fa-solid fa-map-location-dot" style="color:#64D2FF;"></i> Peta Lokasi Asset</span>
+        <span class="chip" id="asset-map-count">0 titik</span>
+      </div>
+      <div id="asset-map" style="height:420px; border-radius:12px; overflow:hidden; border:1px solid rgba(255,255,255,.1); background:#0a0a0f;"></div>
+      <p class="hint" style="margin:8px 0 0;"><i class="fa-solid fa-circle-info"></i> Peta khusus asset jaringan (terpisah dari peta pelanggan) untuk membantu troubleshooting lokasi ODP / ODC / OTB / OLT / Router.</p>
+    </div>
+  </div>
+
   <!-- TAB: MONITORING ONLINE/OFFLINE (MIKROTIK) -->
   <div id="view-monitoring" class="hidden">
     <div class="stats-grid">
@@ -643,9 +707,9 @@ $default_tab = 'dashboard';
       <div style="font-size:12px; color:var(--muted);">
         Status diambil langsung dari sesi aktif PPPoE MikroTik (dicocokkan via ID PPPoE). Auto-refresh tiap 30 detik.
       </div>
-      <div style="display:flex; gap:8px; align-items:center;">
-        <div style="min-width:230px; position:relative;">
-          <input type="text" id="mon-search" placeholder="Cari nama / IP..." oninput="filterMonitoring()" style="min-width:230px; padding:8px 12px; border-radius:8px; border:1px solid var(--border); background:#0b1220; color:var(--text); font-size:12px;">
+      <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; flex:1; min-width:0;">
+        <div style="flex:1; min-width:150px; position:relative;">
+          <input type="text" id="mon-search" placeholder="Cari nama / IP..." oninput="filterMonitoring()" style="width:100%; min-width:0; padding:8px 12px; border-radius:8px; border:1px solid var(--border); background:#0b1220; color:var(--text); font-size:12px;">
         </div>
         <button class="btn btn-amber" onclick="loadMonitoring()"><i class="fa-solid fa-rotate"></i> Segarkan</button>
         <button class="btn btn-emerald" onclick="exportMonitoringCSV()"><i class="fa-solid fa-download"></i> Export CSV</button>
@@ -697,7 +761,7 @@ $default_tab = 'dashboard';
   </div>
 
   <!-- TAB 4: KELOLA ADMIN -->
-  <?php if ($_SESSION['role'] === 'admin'): ?>
+  <?php if ($is_superadmin): ?>
   <div id="view-admin" class="hidden">
       <!-- Header + ringkasan -->
       <div class="card" style="padding:16px 18px; margin-bottom:14px; background:linear-gradient(135deg, rgba(34,45,66,.7), rgba(15,23,42,.85));">
@@ -754,8 +818,8 @@ $default_tab = 'dashboard';
         </div>
       </div>
 
-      <!-- Daftar Akun | Tambah User -->
-      <div class="two-col" style="margin-bottom:16px; align-items:start;">
+      <!-- Daftar Akun | Tambah User (khusus Super Admin) -->
+      <div class="two-col superadmin-only" style="margin-bottom:16px; align-items:start;">
         <div class="card" style="padding:0; overflow:hidden; margin-bottom:0;">
           <div style="display:flex; justify-content:space-between; align-items:center; padding:12px 14px; border-bottom:1px solid var(--border);">
             <span class="card-title" style="margin:0; color:#63e6a5;"><i class="fa-solid fa-users"></i> Daftar Akun</span>
@@ -777,8 +841,9 @@ $default_tab = 'dashboard';
             <div class="col-span-2">
               <label>Role Akses</label>
               <select id="admin-role">
-                <option value="admin">Admin (Full Akses)</option>
-                <option value="readonly" selected>Read-Only (Hanya Lihat)</option>
+                <option value="superadmin">Super Admin (Semua Akses + Kelola Akun)</option>
+                <option value="admin">Admin (Operasional + Pengaturan)</option>
+                <option value="teknisi" selected>Teknisi (Monitoring & Pelanggan)</option>
               </select>
             </div>
             <div class="col-span-2"><button class="btn btn-emerald" style="width:100%; padding:10px;" onclick="saveUserDB()"><i class="fa-solid fa-user-plus"></i> Tambah Akun</button></div>
@@ -866,6 +931,41 @@ $default_tab = 'dashboard';
         <thead><tr><th>Waktu</th><th>Aksi</th><th>Detail</th><th>Oleh</th></tr></thead>
         <tbody id="history-tbody"></tbody>
       </table>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL TAMBAH / EDIT ASSET -->
+<div id="asset-modal" class="modal-overlay hidden">
+  <div class="modal-card">
+    <h3 id="asset-modal-title" style="margin-top:0; margin-bottom:14px; color:#64D2FF;"><i class="fa-solid fa-boxes-stacked"></i> Tambah Asset</h3>
+    <input type="hidden" id="asset-id">
+    <div style="margin-bottom:12px;">
+      <label>Tipe Perangkat</label>
+      <select id="asset-tipe">
+        <option value="ODP">ODP (Optical Distribution Point)</option>
+        <option value="ODC">ODC (Optical Distribution Cabinet)</option>
+        <option value="OTB">OTB (Optical Termination Box)</option>
+        <option value="OLT">OLT</option>
+        <option value="Router">Router</option>
+        <option value="Splitter">Splitter</option>
+        <option value="Lainnya">Lainnya</option>
+      </select>
+    </div>
+    <div style="margin-bottom:12px;"><label>Nama Asset</label><input type="text" id="asset-nama" placeholder="Contoh: ODP Pesisir Utara"></div>
+    <div style="margin-bottom:12px;"><label>Keterangan</label><input type="text" id="asset-keterangan" placeholder="Alamat / info tambahan (opsional)"></div>
+    <div style="margin-bottom:12px;">
+      <label>Latitude (koordinat peta)</label>
+      <div style="display:flex; gap:8px;">
+        <input type="text" id="asset-lat" placeholder="Contoh: 8.341083°S" style="color:#7dd4ff; flex:1;" oninput="assetCoordPreview()">
+        <button type="button" class="btn btn-muted" style="padding:8px 12px; white-space:nowrap;" onclick="geoPickAsset()" title="Ambil titik dari peta"><i class="fa-solid fa-location-crosshairs"></i> Pilih</button>
+      </div>
+    </div>
+    <div style="margin-bottom:12px;"><label>Longitude (koordinat peta)</label><input type="text" id="asset-lng" placeholder="Contoh: 116.038155°E" style="color:#7dd4ff" oninput="assetCoordPreview()"></div>
+    <div id="asset-coord-hint" class="hint" style="margin-bottom:16px; min-height:14px;"></div>
+    <div style="display:flex; justify-content:flex-end; gap:10px;">
+      <button class="btn btn-muted" onclick="closeAssetModal()">Batal</button>
+      <button class="btn btn-emerald" onclick="saveAsset()"><i class="fa-solid fa-floppy-disk"></i> Simpan Asset</button>
     </div>
   </div>
 </div>
@@ -959,8 +1059,9 @@ $default_tab = 'dashboard';
     <div style="margin-bottom:20px;">
       <label>Role Akses</label>
       <select id="edit-user-role">
-        <option value="admin">Admin (Full Akses)</option>
-        <option value="readonly">Read-Only (Hanya Lihat)</option>
+        <option value="superadmin">Super Admin (Semua Akses + Kelola Akun)</option>
+        <option value="admin">Admin (Operasional + Pengaturan)</option>
+        <option value="teknisi">Teknisi (Monitoring & Pelanggan)</option>
       </select>
     </div>
     <div style="display:flex; justify-content:flex-end; gap:10px;">
@@ -1016,7 +1117,7 @@ function jsStr(s) {
 } 
 
 function switchTab(tab) {
-  ['dashboard', 'broadband', 'mikrotik', 'pelanggan', 'monitoring', 'admin'].forEach(t => {
+  ['dashboard', 'broadband', 'mikrotik', 'pelanggan', 'asset', 'monitoring', 'admin'].forEach(t => {
     const view = document.getElementById('view-' + t);
     const btn = document.getElementById('tab-' + t);
     if(view) view.classList.add('hidden');
@@ -1030,7 +1131,7 @@ function switchTab(tab) {
 
   const titles = {
     dashboard: 'Dashboard', broadband: 'Broadband', mikrotik: 'MikroTik PPPoE',
-    pelanggan: 'Data Pelanggan', monitoring: 'Monitoring', admin: 'Kelola Admin'
+    pelanggan: 'Data Pelanggan', asset: 'Asset Jaringan', monitoring: 'Monitoring', admin: 'Kelola Admin'
   };
   const tt = document.getElementById('topbar-title');
   if (tt) tt.textContent = titles[tab] || 'Dashboard';
@@ -1039,6 +1140,7 @@ function switchTab(tab) {
   
   if (tab === 'dashboard') loadDashboard();
   if (tab === 'pelanggan') renderCustomers();
+  if (tab === 'asset') { loadAssets(); loadAssetMap(); }
   if (tab === 'mikrotik') loadMikrotikProfiles();
   if (tab === 'monitoring') loadMonitoring();
   if (tab === 'admin') { loadUsersDB(); loadOltSettings(); loadMikrotikSettings(); loadAudit(); }
@@ -1399,7 +1501,7 @@ function renderCustomers() {
             <button class="btn btn-sm btn-rose admin-only" title="Restart ONT Pelanggan" onclick="reqOLT('reboot', '${jsStr(c.port)}')"><i class="fa-solid fa-rotate-right"></i></button>
           ` : ''}
           <button class="btn btn-sm btn-outline-primary" title="Muat Parameter" onclick="loadCustomer(${c.id})"><i class="fa-solid fa-arrow-up-right-from-square"></i></button>
-          <button class="btn btn-sm btn-emerald" title="Detail & Lokasi di Peta" onclick="openDetailModal(${c.id})"><i class="fa-solid fa-circle-info"></i></button>
+          <button class="btn btn-sm btn-emerald" title="Detail & Lokasi di Peta" onclick="openDetailModal(${c.id})"><i class="fa-solid fa-map-location-dot"></i></button>
           <button class="btn btn-sm btn-outline-primary" title="Riwayat" onclick="showHistory(${c.id})"><i class="fa-solid fa-clock-rotate-left"></i></button>
           <button class="btn btn-sm btn-amber admin-only" title="Edit" onclick="openEditModal(${c.id})"><i class="fa-solid fa-pen"></i></button>
           <button class="btn btn-sm btn-rose admin-only" title="Hapus" onclick="deleteCustomer(${c.id})"><i class="fa-solid fa-trash"></i></button>
@@ -1800,7 +1902,7 @@ function addBaseLayers(map, defaultLayer) {
     })
   };
   (layers[defaultLayer] || layers['Satelit']).addTo(map);
-  L.control.layers(layers, null, { position: 'topright', collapsed: false }).addTo(map);
+  // Kontrol pemilih layer (Satelit/Jalan) dihapus — selalu tampil layer default
   return layers;
 }
 
@@ -1840,8 +1942,9 @@ function editCoordPreview() {
 
 // Pilih titik koordinat dari peta (modal picker)
 function geoPickFromMap() {
-  const curLat = parseFloat(document.getElementById('edit-lat').value) || -8.6472;
-  const curLng = parseFloat(document.getElementById('edit-lng').value) || 115.2077;
+  const curLat = parseCoord(document.getElementById('edit-lat').value) || -8.348;
+  const curLng = parseCoord(document.getElementById('edit-lng').value) || 116.039723;
+  window._pickApply = 'customer';
   document.getElementById('pick-map-modal').classList.remove('hidden');
   requestAnimationFrame(() => {
     if (!window._pickMap) {
@@ -1856,17 +1959,24 @@ function geoPickFromMap() {
     } else {
       window._pickMap.setView([curLat, curLng], 15);
       window._pickMarker.setLatLng([curLat, curLng]);
-      document.getElementById('pick-lat').textContent = curLat.toFixed(7);
-      document.getElementById('pick-lng').textContent = curLng.toFixed(7);
     }
+    document.getElementById('pick-lat').textContent = curLat.toFixed(7);
+    document.getElementById('pick-lng').textContent = curLng.toFixed(7);
     setTimeout(() => window._pickMap.invalidateSize(), 150);
   });
 }
 function geoPickCancel() { document.getElementById('pick-map-modal').classList.add('hidden'); }
 function geoPickApply() {
-  document.getElementById('edit-lat').value = document.getElementById('pick-lat').textContent;
-  document.getElementById('edit-lng').value = document.getElementById('pick-lng').textContent;
-  editCoordPreview();
+  if (window._pickApply === 'asset') {
+    document.getElementById('asset-lat').value = document.getElementById('pick-lat').textContent;
+    document.getElementById('asset-lng').value = document.getElementById('pick-lng').textContent;
+    assetCoordPreview();
+  } else {
+    document.getElementById('edit-lat').value = document.getElementById('pick-lat').textContent;
+    document.getElementById('edit-lng').value = document.getElementById('pick-lng').textContent;
+    editCoordPreview();
+  }
+  window._pickApply = null;
   geoPickCancel();
 }
 
@@ -2039,7 +2149,7 @@ async function saveEditCustomerDB() {
 
 // Konfigurasi OLT & MikroTik Settings
 async function loadOltSettings() {
-    <?php if ($_SESSION['role'] !== 'admin') echo "return;"; ?>
+    <?php if (!$is_superadmin) echo "return;"; ?>
     try {
         const res = await fetch('api.php?action=get_settings');
         const s = await res.json();
@@ -2065,7 +2175,7 @@ async function saveOltSettings() {
 }
 
 async function loadMikrotikSettings() {
-    <?php if ($_SESSION['role'] !== 'admin') echo "return;"; ?>
+    <?php if (!$is_superadmin) echo "return;"; ?>
     try {
         const res = await fetch('api.php?action=get_settings');
         const s = await res.json();
@@ -2159,7 +2269,7 @@ async function importCustomers() {
 
 // User Admin Management
 async function loadUsersDB() {
-  <?php if ($_SESSION['role'] !== 'admin') echo "return;"; ?>
+  <?php if (!$is_superadmin) echo "return;"; ?>
   try {
     const res = await fetch('api.php?action=get_users');
     users_db = await res.json();
@@ -2178,12 +2288,19 @@ function renderUsers() {
     tbody.innerHTML = '<tr><td colspan="3" style="color:var(--muted); text-align:center; padding:18px;">Belum ada akun</td></tr>';
     return;
   }
-  tbody.innerHTML = users_db.map(u => `
+  tbody.innerHTML = users_db.map(u => {
+    const roleMap = {
+      superadmin: ['Super Admin', '#ff8d86', '#FF453A', 'rgba(255,69,58,.12)'],
+      admin: ['Admin', '#64D2FF', '#0A84FF', 'rgba(10,132,255,.12)'],
+      teknisi: ['Teknisi', '#ffc15e', '#FF9F0A', 'rgba(255,159,10,.1)']
+    };
+    const rm = roleMap[u.role] || [u.role, '#98989f', '#63636b', 'rgba(255,255,255,.08)'];
+    return `
     <tr>
       <td style="font-weight:600; font-family:monospace;">${esc(u.username)}</td>
       <td>
-        <span class="badge" style="${u.role === 'admin' ? 'color:#64D2FF; border-color:#0A84FF;' : 'color:#ffc15e; border-color:#FF9F0A; background:rgba(245,158,11,0.1)'}">
-          ${esc(u.role).toUpperCase()}
+        <span class="badge" style="color:${rm[1]}; border-color:${rm[2]}; background:${rm[3]};">
+          ${esc(rm[0])}
         </span>
       </td>
       <td style="text-align:right;">
@@ -2193,7 +2310,8 @@ function renderUsers() {
           `<button class="btn btn-sm btn-rose" onclick="deleteUserDB(${u.id}, '${jsStr(u.username)}')">Hapus</button>`}
       </td>
     </tr>
-  `).join('');
+  `;
+  }).join('');
 }
 
 async function saveUserDB() {
@@ -2303,7 +2421,7 @@ window.onload = function() {
   loadDataDB();
   generateBroadbandScript();
 
-  const allowed = <?php echo $is_admin ? "['dashboard','broadband','mikrotik','pelanggan','monitoring','admin']" : "['dashboard','pelanggan','monitoring']"; ?>;
+  const allowed = <?php echo $is_superadmin ? "['dashboard','broadband','mikrotik','pelanggan','asset','monitoring','admin']" : ($is_admin ? "['dashboard','broadband','mikrotik','pelanggan','asset','monitoring']" : "['dashboard','pelanggan','asset','monitoring']"); ?>;
   let saved = null;
   try { saved = localStorage.getItem('supernova_active_tab'); } catch(e) {}
   const target = (saved && document.getElementById('view-' + saved) && allowed.indexOf(saved) !== -1) ? saved : '<?php echo $default_tab; ?>';
@@ -2484,100 +2602,302 @@ async function loadDashboardMap() {
 }
 
 // ============ PETA HALAMAN MONITORING ============
-let monMap = null, monMarkers = [], monPolys = [];
+let monMap = null, monMarkers = [], monPolys = [], monCust = [];
 
 async function loadMonitorMap() {
   const el = document.getElementById('mon-map');
   if (!el) return;
-  try {
-    const resMap = await fetch('api.php?action=get_map');
-    const j = await resMap.json();
-    const items = (j.data || []).filter(x => x.latitude && x.longitude);
-    const countEl = document.getElementById('mon-map-count');
-    if (countEl) countEl.textContent = items.length + ' titik';
 
-    // Status online dari data monitoring terbaru (fast/deep) bila tersedia
-    let onlineSet = null;
-    if (Array.isArray(window.monData) && window.monData.length) {
-      onlineSet = new Set(window.monData.filter(x => x.online).map(x => String(x.id_pppoe).trim().toLowerCase()));
-    }
+  let onlineSet = null;
+  if (Array.isArray(window.monData) && window.monData.length) {
+    onlineSet = new Set(window.monData.filter(x => x.online).map(x => String(x.id_pppoe).trim().toLowerCase()));
+  }
 
-    if (!monMap) {
+  // BANGUN SEKALI (jangan rebuild tiap refresh agar tidak lemot)
+  if (!monMap) {
+    try {
+      const resMap = await fetch('api.php?action=get_map');
+      const j = await resMap.json();
+      const items = (j.data || []).filter(x => x.latitude && x.longitude);
+      const countEl = document.getElementById('mon-map-count');
+      if (countEl) countEl.textContent = items.length + ' titik';
+
       monMap = L.map('mon-map', { zoomSnap: 0.5 }).setView([-8.348, 116.039723], 14.5);
       addBaseLayers(monMap, 'Satelit');
-    }
-    const keepKey = monMap._openKey || null;
-    monMarkers.forEach(m => monMap.removeLayer(m));
-    monMarkers = [];
-    monPolys.forEach(p => monMap.removeLayer(p));
-    monPolys = [];
 
-    const custOnMap = [];
-    items.forEach(c => {
-      let color = '#FF453A';
-      let label = 'Offline';
-      if (onlineSet) {
-        if (onlineSet.has(String(c.id_pppoe).trim().toLowerCase())) { color = '#30D158'; label = 'Online'; }
-      } else {
-        color = c.status === 'Aktif' ? '#30D158' : c.status === 'Isolir' ? '#FF9F0A' : '#FF453A';
-        label = c.status;
+      items.forEach(c => {
+        let color = '#FF453A', label = 'Offline';
+        if (onlineSet) {
+          if (onlineSet.has(String(c.id_pppoe).trim().toLowerCase())) { color = '#30D158'; label = 'Online'; }
+        } else {
+          color = c.status === 'Aktif' ? '#30D158' : c.status === 'Isolir' ? '#FF9F0A' : '#FF453A';
+          label = c.status;
+        }
+        const blink = (color === '#FF453A') ? 'animation:blinkRed 1s infinite;' : '';
+        const icon = L.divIcon({
+          className: '',
+          html: `<div style="width:16px;height:16px;border-radius:50%;border:2px solid #fff;background:${color};box-shadow:0 2px 8px rgba(0,0,0,.5);${blink}"></div>`,
+          iconSize: [16, 16], iconAnchor: [8, 8]
+        });
+        const m = L.marker([c.latitude, c.longitude], { icon }).addTo(monMap);
+        m._custKey = String(c.id_pppoe).trim().toLowerCase();
+        const info = {
+          client: c.client, paketLabel: (c.paket_profile || c.paket + ' Mbps'),
+          idpppoe: c.id_pppoe, port: c.port, lat: c.latitude, lng: c.longitude
+        };
+        const popupHtml = '<b>' + esc(info.client) + '</b><br>' + esc(info.paketLabel) + '<br>' +
+          'ID: ' + esc(info.idpppoe) + '<br>' + 'Port: ' + esc(info.port) + '<br>' +
+          (label === 'Online' ? '<span style="color:#63e6a5">🟢 Online</span>' : '<span style="color:#ff8d86">🔴 Offline</span>') +
+          '<br><a href="https://maps.google.com/?q=' + info.lat + ',' + info.lng + '" target="_blank" rel="noopener" style="color:#64D2FF;">📍 Buka di Google Maps</a>';
+        m.bindPopup(popupHtml);
+        bindHoverPopup(m);
+        monMarkers.push(m);
+        monCust.push({ key: m._custKey, marker: m, poly: null, color: color, info: info });
+      });
+
+      let mkPos = null;
+      (j.devices || []).forEach(d => {
+        if (!d.latitude || !d.longitude) return;
+        if (d.type === 'mikrotik') mkPos = [d.latitude, d.longitude];
+        const isOlt = d.type === 'olt';
+        const icon = L.divIcon({
+          className: '',
+          html: `<div style="width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;border:2px solid #fff;background:${isOlt ? 'linear-gradient(180deg,#BF5AF2,#7f2fd0)' : 'linear-gradient(180deg,#0A84FF,#005fc7)'};box-shadow:0 3px 12px rgba(0,0,0,.6);color:#fff;font-size:14px;">${isOlt ? '<i class="fa-solid fa-server"></i>' : '<i class="fa-solid fa-network-wired"></i>'}</div>`,
+          iconSize: [30, 30], iconAnchor: [15, 15]
+        });
+        const m = L.marker([d.latitude, d.longitude], { icon }).addTo(monMap);
+        m.bindPopup(
+          '<div style="text-align:center;"><i class="fa-solid ' + (isOlt ? 'fa-server' : 'fa-network-wired') + '" style="font-size:18px;color:' + (isOlt ? '#d9a5f7' : '#64D2FF') + ';"></i><br><b style="color:#fff;">' + esc(d.name) + '</b><br><span style="color:#98989f;">' + (isOlt ? 'OLT' : 'Router MikroTik') + '</span></div>'
+        );
+        bindHoverPopup(m);
+        monMarkers.push(m);
+      });
+
+      if (mkPos) {
+        monCust.forEach(ci => {
+          const ll = ci.marker.getLatLng();
+          const poly = L.polyline([[ll.lat, ll.lng], mkPos], {
+            color: ci.color, weight: 2, opacity: 0.55, dashArray: '6 6'
+          }).addTo(monMap);
+          monPolys.push(poly);
+          ci.poly = poly;
+        });
       }
+      setTimeout(() => monMap.invalidateSize(), 100);
+    } catch(e) {}
+    return;
+  }
+
+  // SUDAH DIBANGUN: cukup perbarui warna marker & garis (ringan, tanpa rebuild)
+  monCust.forEach(ci => {
+    let color = null;
+    if (onlineSet) color = onlineSet.has(ci.key) ? '#30D158' : '#FF453A';
+    if (color && color !== ci.color) {
+      ci.color = color;
       const blink = (color === '#FF453A') ? 'animation:blinkRed 1s infinite;' : '';
-      const icon = L.divIcon({
+      ci.marker.setIcon(L.divIcon({
         className: '',
         html: `<div style="width:16px;height:16px;border-radius:50%;border:2px solid #fff;background:${color};box-shadow:0 2px 8px rgba(0,0,0,.5);${blink}"></div>`,
         iconSize: [16, 16], iconAnchor: [8, 8]
-      });
-      const m = L.marker([c.latitude, c.longitude], { icon }).addTo(monMap);
-      m._custKey = String(c.id_pppoe).trim().toLowerCase();
-      m.bindPopup(
-        '<b>' + esc(c.client) + '</b><br>' +
-        (c.paket_profile || c.paket + ' Mbps') + '<br>' +
-        'ID: ' + esc(c.id_pppoe) + '<br>' +
-        'Port: ' + esc(c.port) + '<br>' +
-        (label === 'Online' ? '<span style="color:#63e6a5">🟢 Online</span>' : '<span style="color:#ff8d86">🔴 Offline</span>') +
-        '<br><a href="https://maps.google.com/?q=' + c.latitude + ',' + c.longitude + '" target="_blank" rel="noopener" style="color:#64D2FF;">📍 Buka di Google Maps</a>'
+      }));
+      if (ci.poly) ci.poly.setStyle({ color: color });
+      const labelHtml = (color === '#30D158') ? '<span style="color:#63e6a5">🟢 Online</span>' : '<span style="color:#ff8d86">🔴 Offline</span>';
+      ci.marker.setPopupContent(
+        '<b>' + esc(ci.info.client) + '</b><br>' + esc(ci.info.paketLabel) + '<br>' +
+        'ID: ' + esc(ci.info.idpppoe) + '<br>' + 'Port: ' + esc(ci.info.port) + '<br>' +
+        labelHtml +
+        '<br><a href="https://maps.google.com/?q=' + ci.info.lat + ',' + ci.info.lng + '" target="_blank" rel="noopener" style="color:#64D2FF;">📍 Buka di Google Maps</a>'
       );
-      bindHoverPopup(m);
-      monMarkers.push(m);
-      custOnMap.push({ lat: c.latitude, lng: c.longitude, color: color });
-    });
-
-    let mkPos = null;
-    (j.devices || []).forEach(d => {
-      if (!d.latitude || !d.longitude) return;
-      if (d.type === 'mikrotik') mkPos = [d.latitude, d.longitude];
-      const isOlt = d.type === 'olt';
-      const icon = L.divIcon({
-        className: '',
-        html: `<div style="width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;border:2px solid #fff;background:${isOlt ? 'linear-gradient(180deg,#BF5AF2,#7f2fd0)' : 'linear-gradient(180deg,#0A84FF,#005fc7)'};box-shadow:0 3px 12px rgba(0,0,0,.6);color:#fff;font-size:14px;">${isOlt ? '<i class="fa-solid fa-server"></i>' : '<i class="fa-solid fa-network-wired"></i>'}</div>`,
-        iconSize: [30, 30], iconAnchor: [15, 15]
-      });
-      const m = L.marker([d.latitude, d.longitude], { icon }).addTo(monMap);
-      m.bindPopup(
-        '<div style="text-align:center;"><i class="fa-solid ' + (isOlt ? 'fa-server' : 'fa-network-wired') + '" style="font-size:18px;color:' + (isOlt ? '#d9a5f7' : '#64D2FF') + ';"></i><br><b style="color:#fff;">' + esc(d.name) + '</b><br><span style="color:#98989f;">' + (isOlt ? 'OLT' : 'Router MikroTik') + '</span></div>'
-      );
-      bindHoverPopup(m);
-      monMarkers.push(m);
-    });
-
-    if (mkPos) {
-      custOnMap.forEach(cp => {
-        const poly = L.polyline([[cp.lat, cp.lng], mkPos], {
-          color: cp.color, weight: 2, opacity: 0.55, dashArray: '6 6'
-        }).addTo(monMap);
-        monPolys.push(poly);
-      });
     }
+  });
+}
 
-    // Pulihkan popup yang terbuka sebelum refresh
-    if (keepKey) {
-      const mk = monMarkers.find(x => x._custKey === keepKey);
-      if (mk) mk.openPopup();
+// ============ ASSET JARINGAN (ODP/ODC/OTB/OLT) ============
+let assetMap = null, assetMarkers = [];
+
+function assetTipeColor(t) {
+  return ({ ODP: '#30D158', ODC: '#0A84FF', OTB: '#FF9F0A', OLT: '#BF5AF2', Router: '#FF375F', Splitter: '#64D2FF', Lainnya: '#98989f' })[t] || '#98989f';
+}
+
+let assetSearchTimer = null;
+function assetSearch() { clearTimeout(assetSearchTimer); assetSearchTimer = setTimeout(loadAssets, 300); }
+
+async function loadAssets() {
+  const tbody = document.getElementById('asset-tbody');
+  if (!tbody) return;
+  const q = (document.getElementById('asset-search').value || '').trim();
+  const tipe = document.getElementById('asset-filter-tipe').value;
+  try {
+    const res = await fetch('api.php?action=get_assets&q=' + encodeURIComponent(q) + '&tipe=' + encodeURIComponent(tipe));
+    const j = await res.json();
+    const list = (j.data || []);
+    window.assetList = list;
+    const countEl = document.getElementById('asset-count');
+    if (countEl) countEl.textContent = list.length + ' Asset';
+    if (!list.length) {
+      tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:var(--muted); padding:28px;">Belum ada asset. Klik "Tambah Asset" untuk menambahkan.</td></tr>';
+    } else {
+      tbody.innerHTML = list.map((a, i) => `
+        <tr>
+          <td style="font-family:monospace; color:var(--muted)">${i + 1}</td>
+          <td><span class="badge" style="color:#fff; border-color:${assetTipeColor(a.tipe)}; background:${assetTipeColor(a.tipe)};">${esc(a.tipe)}</span></td>
+          <td style="font-weight:600">${esc(a.nama)}</td>
+          <td style="color:var(--muted)">${esc(a.keterangan || '-')}</td>
+          <td style="font-family:monospace; color:#7dd4ff; white-space:nowrap;">${a.latitude ? a.latitude.toFixed(6) + ', ' + a.longitude.toFixed(6) : '-'}</td>
+          <td style="text-align:right; white-space:nowrap;">
+            ${a.latitude && a.longitude ? `<a href="https://maps.google.com/?q=${a.latitude},${a.longitude}" target="_blank" rel="noopener" style="text-decoration:none;"><button class="btn btn-sm btn-outline-primary" title="Buka di Google Maps"><i class="fa-solid fa-map-location-dot"></i></button></a>` : ''}
+            <button class="btn btn-sm btn-amber admin-only" onclick="openAssetModal(${a.id})"><i class="fa-solid fa-pen"></i></button>
+            <button class="btn btn-sm btn-rose admin-only" onclick="deleteAsset(${a.id})"><i class="fa-solid fa-trash"></i></button>
+          </td>
+        </tr>
+      `).join('');
     }
-
-    setTimeout(() => monMap.invalidateSize(), 100);
+    loadAssetMap();
   } catch(e) {}
+}
+
+async function loadAssetMap() {
+  const el = document.getElementById('asset-map');
+  if (!el) return;
+  const list = window.assetList || [];
+  const countEl = document.getElementById('asset-map-count');
+  if (countEl) countEl.textContent = list.length + ' titik';
+
+  if (!assetMap) {
+    assetMap = L.map('asset-map', { zoomSnap: 0.5 }).setView([-8.348, 116.039723], 14.5);
+    addBaseLayers(assetMap, 'Satelit');
+  }
+  const keepKey = assetMap._openKey || null;
+  assetMarkers.forEach(m => assetMap.removeLayer(m));
+  assetMarkers = [];
+
+  list.forEach(a => {
+    if (!a.latitude || !a.longitude) return;
+    const c = assetTipeColor(a.tipe);
+    const icon = L.divIcon({
+      className: '',
+      html: `<div style="width:20px;height:20px;border-radius:50%;border:2px solid #fff;background:${c};box-shadow:0 2px 8px rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;font-size:9px;color:#fff;font-weight:800;"></div>`,
+      iconSize: [20, 20], iconAnchor: [10, 10]
+    });
+    const m = L.marker([a.latitude, a.longitude], { icon }).addTo(assetMap);
+    m._custKey = 'asset-' + a.id;
+    m.bindPopup(
+      '<b style="color:#fff;">' + esc(a.nama) + '</b><br>' +
+      '<span class="badge" style="color:#fff; border-color:' + c + '; background:' + c + ';">' + esc(a.tipe) + '</span><br>' +
+      (a.keterangan ? esc(a.keterangan) + '<br>' : '') +
+      '<span style="color:#98989f;">' + a.latitude.toFixed(6) + ', ' + a.longitude.toFixed(6) + '</span><br>' +
+      '<a href="https://maps.google.com/?q=' + a.latitude + ',' + a.longitude + '" target="_blank" rel="noopener" style="color:#64D2FF;">📍 Buka di Google Maps</a>'
+    );
+    bindHoverPopup(m);
+    assetMarkers.push(m);
+  });
+
+  if (keepKey) {
+    const mk = assetMarkers.find(x => x._custKey === keepKey);
+    if (mk) mk.openPopup();
+  }
+  setTimeout(() => assetMap.invalidateSize(), 100);
+}
+
+function openAssetModal(id) {
+  window._assetEditId = null;
+  document.getElementById('asset-modal-title').textContent = 'Tambah Asset';
+  document.getElementById('asset-id').value = '';
+  document.getElementById('asset-tipe').value = 'ODP';
+  document.getElementById('asset-nama').value = '';
+  document.getElementById('asset-keterangan').value = '';
+  document.getElementById('asset-lat').value = '';
+  document.getElementById('asset-lng').value = '';
+  if (id && window.assetList) {
+    const a = window.assetList.find(x => x.id == id);
+    if (a) {
+      window._assetEditId = id;
+      document.getElementById('asset-modal-title').textContent = 'Edit Asset';
+      document.getElementById('asset-id').value = a.id;
+      document.getElementById('asset-tipe').value = a.tipe;
+      document.getElementById('asset-nama').value = a.nama;
+      document.getElementById('asset-keterangan').value = a.keterangan || '';
+      document.getElementById('asset-lat').value = (a.latitude && a.latitude != 0) ? a.latitude : '';
+      document.getElementById('asset-lng').value = (a.longitude && a.longitude != 0) ? a.longitude : '';
+    }
+  }
+  assetCoordPreview();
+  document.getElementById('asset-modal').classList.remove('hidden');
+}
+function closeAssetModal() { document.getElementById('asset-modal').classList.add('hidden'); }
+
+function assetCoordPreview() {
+  const h = document.getElementById('asset-coord-hint');
+  if (!h) return;
+  const lat = parseCoord(document.getElementById('asset-lat').value);
+  const lng = parseCoord(document.getElementById('asset-lng').value);
+  if (isFinite(lat) && isFinite(lng) && lat !== 0 && lng !== 0) {
+    h.innerHTML = '<i class="fa-solid fa-circle-check" style="color:#63e6a5;"></i> <span style="color:#63e6a5;">Koordinat valid:</span> ' + lat.toFixed(7) + ', ' + lng.toFixed(7);
+  } else if (document.getElementById('asset-lat').value !== '' || document.getElementById('asset-lng').value !== '') {
+    h.innerHTML = '<span style="color:var(--muted);">Isi keduanya — contoh: <b>8.341083°S</b> dan <b>116.038155°E</b></span>';
+  } else h.innerHTML = '';
+}
+
+async function saveAsset() {
+  const nama = document.getElementById('asset-nama').value.trim();
+  const lat = parseCoord(document.getElementById('asset-lat').value);
+  const lng = parseCoord(document.getElementById('asset-lng').value);
+  if (!nama) { alert('Nama asset wajib diisi.'); return; }
+  if (!isFinite(lat) || !isFinite(lng) || lat === 0 || lng === 0) { alert('Koordinat latitude & longitude wajib diisi.'); return; }
+  const payload = {
+    id: document.getElementById('asset-id').value,
+    tipe: document.getElementById('asset-tipe').value,
+    nama: nama,
+    keterangan: document.getElementById('asset-keterangan').value.trim(),
+    latitude: lat,
+    longitude: lng
+  };
+  const action = payload.id ? 'update_asset' : 'add_asset';
+  try {
+    const res = await fetch('api.php?action=' + action, { method: 'POST', body: JSON.stringify(payload) });
+    const j = await res.json();
+    if (j.status === 'success') {
+      showToast(payload.id ? 'Asset diperbarui!' : 'Asset ditambahkan!');
+      closeAssetModal();
+      loadAssets();
+    } else alert('Gagal: ' + j.message);
+  } catch(e) { alert('Error: ' + e); }
+}
+
+async function deleteAsset(id) {
+  const a = (window.assetList || []).find(x => x.id == id);
+  if (!confirm('Yakin hapus asset "' + (a ? a.nama : id) + '"?')) return;
+  try {
+    const res = await fetch('api.php?action=delete_asset&id=' + id);
+    const j = await res.json();
+    if (j.status === 'success') { showToast('Asset dihapus.'); loadAssets(); }
+    else alert('Gagal: ' + j.message);
+  } catch(e) { alert('Error: ' + e); }
+}
+
+function geoPickAsset() {
+  const curLat = parseCoord(document.getElementById('asset-lat').value) || -8.348;
+  const curLng = parseCoord(document.getElementById('asset-lng').value) || 116.039723;
+  window._pickApply = 'asset';
+  document.getElementById('pick-map-modal').classList.remove('hidden');
+  requestAnimationFrame(() => {
+    if (!window._pickMap) {
+      window._pickMap = L.map('pick-map').setView([curLat, curLng], 15);
+      addBaseLayers(window._pickMap, 'Satelit');
+      window._pickMarker = L.marker([curLat, curLng], { draggable: true }).addTo(window._pickMap);
+      window._pickMarker.on('dragend', () => {
+        const p = window._pickMarker.getLatLng();
+        document.getElementById('pick-lat').textContent = p.lat.toFixed(7);
+        document.getElementById('pick-lng').textContent = p.lng.toFixed(7);
+      });
+    } else {
+      window._pickMap.setView([curLat, curLng], 15);
+      window._pickMarker.setLatLng([curLat, curLng]);
+    }
+    document.getElementById('pick-lat').textContent = curLat.toFixed(7);
+    document.getElementById('pick-lng').textContent = curLng.toFixed(7);
+    setTimeout(() => window._pickMap.invalidateSize(), 150);
+  });
 }
 
 function openDetailModal(id) {
@@ -2604,6 +2924,7 @@ function openDetailModal(id) {
       const dmap = L.map('detail-map').setView([lat, lng], 16);
       addBaseLayers(dmap, 'Satelit');
       L.marker([lat, lng]).addTo(dmap).bindPopup(esc(c.client)).openPopup();
+      window._detailMap = dmap;
       setTimeout(() => dmap.invalidateSize(), 150);
     });
   }
@@ -2854,6 +3175,17 @@ setInterval(() => {
   const dv = document.getElementById('view-dashboard');
   if (dv && !dv.classList.contains('hidden')) loadDashboardRealtime();
 }, 30000);
+
+// Perbaiki ukuran semua peta Leaflet saat jendela/device-mode berubah (hindari glitch/overflow)
+window.addEventListener('resize', () => {
+  setTimeout(() => {
+    if (dashMap) dashMap.invalidateSize();
+    if (monMap) monMap.invalidateSize();
+    if (assetMap) assetMap.invalidateSize();
+    if (window._pickMap) window._pickMap.invalidateSize();
+    if (window._detailMap) window._detailMap.invalidateSize();
+  }, 200);
+});
 </script>
 </body>
 </html>

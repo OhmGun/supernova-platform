@@ -14,8 +14,9 @@ require_once __DIR__ . '/vendor/autoload.php';
 
 use phpseclib4\Net\SSH2;
 
-$role = isset($_SESSION['role']) ? $_SESSION['role'] : 'readonly';
-$is_admin = ($role === 'admin');
+$role = isset($_SESSION['role']) ? $_SESSION['role'] : 'teknisi';
+$is_admin = in_array($role, ['superadmin', 'admin'], true);
+$is_superadmin = ($role === 'superadmin');
 
 // Pastikan semua pelanggan punya kolom status (Aktif / Isolir / Cabut)
 $colCheck = $conn->query("SHOW COLUMNS FROM pelanggan LIKE 'status'");
@@ -84,6 +85,17 @@ $colLng = $conn->query("SHOW COLUMNS FROM pelanggan LIKE 'longitude'");
 if (!$colLng || $colLng->num_rows === 0) {
     $conn->query("ALTER TABLE pelanggan ADD COLUMN longitude DECIMAL(10,7) NOT NULL DEFAULT 0 AFTER latitude");
 }
+
+// Tabel Asset (ODP/ODC/OTB/OLT/Router dll)
+$conn->query("CREATE TABLE IF NOT EXISTS assets (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    tipe VARCHAR(20) NOT NULL DEFAULT 'ODP',
+    nama VARCHAR(100) NOT NULL,
+    keterangan VARCHAR(255) NOT NULL DEFAULT '',
+    latitude DECIMAL(10,7) NOT NULL DEFAULT 0,
+    longitude DECIMAL(10,7) NOT NULL DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
 // Cek jumlah data pelanggan, jika 0 maka otomatis masukkan 108 data pelanggan
 $cek_isi = $conn->query("SELECT COUNT(*) AS total FROM pelanggan");
@@ -207,8 +219,8 @@ SQL;
 $action = isset($_GET['action']) ? $_GET['action'] : '';
 
 // Aksi admin: penulisan (butuh CSRF) + membaca sensitif (audit/backup)
-$admin_write = ['add', 'update', 'delete', 'add_user', 'update_user', 'delete_user', 'olt_reboot', 'update_settings', 'update_mk_settings', 'set_status', 'import_customers', 'clear_audit', 'update_telegram'];
-$admin_read  = ['get_audit', 'backup_db'];
+$admin_write = ['add', 'update', 'delete', 'olt_reboot', 'set_status', 'olt_deploy', 'add_asset', 'update_asset', 'delete_asset'];
+$admin_read  = [];
 
 if (in_array($action, $admin_read) && !$is_admin) {
     echo json_encode(['status' => 'error', 'message' => 'AKSES DITOLAK! Hanya Admin yang dibolehkan.']);
@@ -224,6 +236,12 @@ if (in_array($action, $admin_write)) {
         echo json_encode(['status' => 'error', 'message' => 'Token keamanan tidak valid (CSRF). Muat ulang halaman dan coba lagi.']);
         exit;
     }
+}
+// Kelola Admin (pengaturan, akun, audit, backup, import) hanya Super Admin
+$superadmin_only = ['get_users', 'add_user', 'update_user', 'delete_user', 'get_settings', 'update_settings', 'update_mk_settings', 'update_telegram', 'import_customers', 'clear_audit', 'get_audit', 'backup_db'];
+if (in_array($action, $superadmin_only) && !$is_superadmin) {
+    echo json_encode(['status' => 'error', 'message' => 'AKSES DITOLAK! Hanya Super Admin yang dapat mengakses pengaturan ini.']);
+    exit;
 }
 if ($action == 'olt_test') {
     $res = execute_zte_ssh([
@@ -766,6 +784,86 @@ elseif ($action == 'get_map') {
     echo json_encode(['status' => 'success', 'data' => $rows, 'devices' => $devices]);
     exit;
 }
+
+// ==============================================
+// ASSET JARINGAN (ODP / ODC / OTB / OLT / Router)
+// ==============================================
+elseif ($action == 'get_assets') {
+    $rows = [];
+    $q = trim($_GET['q'] ?? '');
+    $tipe = trim($_GET['tipe'] ?? '');
+    $sql = "SELECT id, tipe, nama, keterangan, latitude, longitude FROM assets WHERE 1=1";
+    if ($q !== '') $sql .= " AND (nama LIKE '%" . $conn->real_escape_string($q) . "%' OR keterangan LIKE '%" . $conn->real_escape_string($q) . "%')";
+    if ($tipe !== '') $sql .= " AND tipe = '" . $conn->real_escape_string($tipe) . "'";
+    $sql .= " ORDER BY tipe ASC, nama ASC";
+    $r = $conn->query($sql);
+    if ($r) while ($row = $r->fetch_assoc()) {
+        $rows[] = array(
+            'id'         => (int)$row['id'],
+            'tipe'       => $row['tipe'],
+            'nama'       => $row['nama'],
+            'keterangan' => $row['keterangan'],
+            'latitude'   => (float)$row['latitude'],
+            'longitude'  => (float)$row['longitude']
+        );
+    }
+    echo json_encode(['status' => 'success', 'data' => $rows]);
+    exit;
+}
+elseif ($action == 'add_asset' || $action == 'update_asset') {
+    $data = json_decode(file_get_contents('php://input'), true);
+    $tipe = trim($data['tipe'] ?? 'ODP');
+    $nama = trim($data['nama'] ?? '');
+    $ket  = trim($data['keterangan'] ?? '');
+    $lat  = parseCoordInput($data['latitude'] ?? '');
+    $lng  = parseCoordInput($data['longitude'] ?? '');
+
+    $allowedTipe = ['ODP', 'ODC', 'OTB', 'OLT', 'Router', 'Splitter', 'Lainnya'];
+    if (!in_array($tipe, $allowedTipe, true)) $tipe = 'ODP';
+    if ($nama === '' || strlen($nama) > 100) { echo json_encode(['status' => 'error', 'message' => 'Nama asset wajib diisi (maks 100).']); exit; }
+    if (strlen($ket) > 255) { echo json_encode(['status' => 'error', 'message' => 'Keterangan maks 255 karakter.']); exit; }
+    if ($lat < -90 || $lat > 90 || $lng < -180 || $lng > 180) { echo json_encode(['status' => 'error', 'message' => 'Koordinat tidak valid.']); exit; }
+
+    if ($action == 'add_asset') {
+        $stmt = $conn->prepare("INSERT INTO assets (tipe, nama, keterangan, latitude, longitude) VALUES (?, ?, ?, ?, ?)");
+        if ($stmt) {
+            $stmt->bind_param('sssdd', $tipe, $nama, $ket, $lat, $lng);
+            if ($stmt->execute()) {
+                addAudit($conn, 'TAMBAH_ASSET', "$tipe $nama");
+                echo json_encode(['status' => 'success']);
+            } else echo json_encode(['status' => 'error', 'message' => $conn->error]);
+            $stmt->close();
+        } else echo json_encode(['status' => 'error', 'message' => $conn->error]);
+    } else {
+        $id = (int)($data['id'] ?? 0);
+        if (!$id) { echo json_encode(['status' => 'error', 'message' => 'ID asset tidak valid.']); exit; }
+        $stmt = $conn->prepare("UPDATE assets SET tipe=?, nama=?, keterangan=?, latitude=?, longitude=? WHERE id=?");
+        if ($stmt) {
+            $stmt->bind_param('sssddi', $tipe, $nama, $ket, $lat, $lng, $id);
+            if ($stmt->execute()) {
+                addAudit($conn, 'UBAH_ASSET', "$tipe $nama", $id);
+                echo json_encode(['status' => 'success']);
+            } else echo json_encode(['status' => 'error', 'message' => $conn->error]);
+            $stmt->close();
+        } else echo json_encode(['status' => 'error', 'message' => $conn->error]);
+    }
+    exit;
+}
+elseif ($action == 'delete_asset') {
+    $id = (int)($_GET['id'] ?? 0);
+    if ($id) {
+        $stmt = $conn->prepare("DELETE FROM assets WHERE id=?");
+        if ($stmt) {
+            $stmt->bind_param('i', $id);
+            if ($stmt->execute()) {
+                addAudit($conn, 'HAPUS_ASSET', 'Asset id ' . $id, $id);
+                echo json_encode(['status' => 'success']);
+            } else echo json_encode(['status' => 'error', 'message' => $conn->error]);
+            $stmt->close();
+        } else echo json_encode(['status' => 'error', 'message' => $conn->error]);
+    } else echo json_encode(['status' => 'error', 'message' => 'ID asset tidak valid.']);
+    exit;
+}
 elseif ($action == 'add') {
     $data = json_decode(file_get_contents('php://input'), true);
     $norm = normalizeCustomer($data, $err);
@@ -858,7 +956,7 @@ elseif ($action == 'delete') {
     }
 }
 elseif ($action == 'get_users') {
-    if ($role !== 'admin') exit;
+    if (!$is_superadmin) exit;
     $result = $conn->query("SELECT id, username, role FROM users ORDER BY id ASC");
     $data = array();
     while($row = $result->fetch_assoc()) $data[] = $row;
@@ -868,7 +966,8 @@ elseif ($action == 'add_user') {
     $data = json_decode(file_get_contents('php://input'), true);
     if ($data) {
         $u = trim((string)($data['username'] ?? ''));
-        $r = ($data['role'] ?? 'readonly') === 'admin' ? 'admin' : 'readonly';
+        $allowedRoles = ['superadmin', 'admin', 'teknisi'];
+        $r = in_array(($data['role'] ?? ''), $allowedRoles, true) ? $data['role'] : 'teknisi';
         if ($u === '' || strlen($u) > 50) { echo json_encode(['status' => 'error', 'message' => 'Username wajib diisi (maks 50).']); exit; }
         if (empty($data['password']) || strlen($data['password']) < 6) { echo json_encode(['status' => 'error', 'message' => 'Password minimal 6 karakter.']); exit; }
         $p = password_hash($data['password'], PASSWORD_DEFAULT);
@@ -877,7 +976,8 @@ elseif ($action == 'add_user') {
             $stmt->bind_param('sss', $u, $p, $r);
             if ($stmt->execute()) { 
                 addAudit($conn, 'TAMBAH_USER', 'User: ' . $u . ' (' . $r . ')'); 
-                sendTelegram($conn, "🔐 Akun Baru Dibuat\n━━━━━━━━━━━━━━━━\n👤 Username : " . $u . "\n🎖 Role : " . ($r === 'admin' ? 'Admin (Full Akses)' : 'Read-Only') . "\n👨‍💼 Oleh : " . ($_SESSION['username'] ?? '?'));
+                $roleLabel = ['superadmin' => 'Super Admin', 'admin' => 'Admin', 'teknisi' => 'Teknisi'][$r] ?? $r;
+                sendTelegram($conn, "🔐 Akun Baru Dibuat\n━━━━━━━━━━━━━━━━\n👤 Username : " . $u . "\n🎖 Role : " . $roleLabel . "\n👨‍💼 Oleh : " . ($_SESSION['username'] ?? '?'));
                 echo json_encode(['status' => 'success']); 
             }
             else echo json_encode(['status' => 'error', 'message' => $conn->error]);
@@ -890,7 +990,8 @@ elseif ($action == 'update_user') {
     if (isset($data['id'])) {
         $id = (int)$data['id'];
         $u = trim((string)($data['username'] ?? ''));
-        $r = ($data['role'] ?? 'readonly') === 'admin' ? 'admin' : 'readonly';
+        $allowedRoles = ['superadmin', 'admin', 'teknisi'];
+        $r = in_array(($data['role'] ?? ''), $allowedRoles, true) ? $data['role'] : 'teknisi';
         if ($u === '' || strlen($u) > 50) { echo json_encode(['status' => 'error', 'message' => 'Username wajib diisi (maks 50).']); exit; }
         $old = $conn->query("SELECT id, username FROM users WHERE id=$id");
         $oldName = ($old && $old->num_rows) ? $old->fetch_assoc()['username'] : 'id ' . $id;
