@@ -267,6 +267,12 @@ $default_tab = 'dashboard';
   /* ===== RESPONSIF TABLET & HANDPHONE ===== */
   /* Kontainer peta harus membentuk stacking context rendah agar tidak menutupi sidebar/modal */
   #dash-map, #mon-map, #asset-map, #pick-map, #detail-map { position: relative; z-index: 0; }
+  /* Popup Leaflet bertema gelap agar teks putih terlihat & konsisten dengan aplikasi */
+  .leaflet-popup-content-wrapper { background: rgba(28,28,36,.97) !important; color: #f5f5f7 !important; border-radius: 10px !important; border: 1px solid rgba(255,255,255,.14) !important; box-shadow: 0 10px 30px rgba(0,0,0,.6) !important; }
+  .leaflet-popup-content { color: #f5f5f7 !important; margin: 12px 16px !important; line-height: 1.5 !important; }
+  .leaflet-popup-tip { background: rgba(28,28,36,.97) !important; }
+  .leaflet-popup-content a { color: #64D2FF !important; }
+  .leaflet-container a.leaflet-popup-close-button { color: #98989f !important; }
   .mon-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
   @media (max-width: 1024px) {
     .container { padding: 16px 14px 40px; }
@@ -2782,8 +2788,10 @@ async function loadAssetMap() {
     const m = L.marker([a.latitude, a.longitude], { icon }).addTo(assetMap);
     m._custKey = 'asset-' + a.id;
     m.bindPopup(
-      '<b style="color:#fff;">' + esc(a.nama) + '</b><br>' +
-      '<span class="badge" style="color:#fff; border-color:' + c + '; background:' + c + ';">' + esc(a.tipe) + '</span><br>' +
+      '<div style="display:flex; align-items:center; gap:8px; margin-bottom:2px;">' +
+        '<b style="color:#fff;">' + esc(a.nama) + '</b>' +
+        '<span class="badge" style="color:#fff; border-color:' + c + '; background:' + c + ';">' + esc(a.tipe) + '</span>' +
+      '</div>' +
       (a.keterangan ? esc(a.keterangan) + '<br>' : '') +
       '<span style="color:#98989f;">' + a.latitude.toFixed(6) + ', ' + a.longitude.toFixed(6) + '</span><br>' +
       '<a href="https://maps.google.com/?q=' + a.latitude + ',' + a.longitude + '" target="_blank" rel="noopener" style="color:#64D2FF;">📍 Buka di Google Maps</a>'
