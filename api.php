@@ -219,7 +219,7 @@ SQL;
 $action = isset($_GET['action']) ? $_GET['action'] : '';
 
 // Aksi admin: penulisan (butuh CSRF) + membaca sensitif (audit/backup)
-$admin_write = ['add', 'update', 'delete', 'olt_reboot', 'set_status', 'olt_deploy', 'add_asset', 'update_asset', 'delete_asset'];
+$admin_write = ['add', 'update', 'delete', 'olt_reboot', 'set_status', 'olt_deploy', 'add_asset', 'update_asset', 'delete_asset', 'upload_logo'];
 $admin_read  = [];
 
 if (in_array($action, $admin_read) && !$is_admin) {
@@ -238,7 +238,7 @@ if (in_array($action, $admin_write)) {
     }
 }
 // Kelola Admin (pengaturan, akun, audit, backup, import) hanya Super Admin
-$superadmin_only = ['get_users', 'add_user', 'update_user', 'delete_user', 'get_settings', 'update_settings', 'update_mk_settings', 'update_telegram', 'import_customers', 'clear_audit', 'get_audit', 'backup_db'];
+$superadmin_only = ['get_users', 'add_user', 'update_user', 'delete_user', 'get_settings', 'update_settings', 'update_mk_settings', 'update_telegram', 'import_customers', 'clear_audit', 'get_audit', 'backup_db', 'upload_logo'];
 if (in_array($action, $superadmin_only) && !$is_superadmin) {
     echo json_encode(['status' => 'error', 'message' => 'AKSES DITOLAK! Hanya Super Admin yang dapat mengakses pengaturan ini.']);
     exit;
@@ -1223,6 +1223,46 @@ elseif ($action == 'update_telegram') {
     $tgl = date('d/m/Y H:i');
     sendTelegram($conn, "✅ Konfigurasi Telegram Aplikasi Diperbarui\n━━━━━━━━━━━━━━━━\n💬 Notifikasi aplikasi aktif dan terkirim.\n🕒 Waktu : " . $tgl . "\n👨‍💼 Oleh : " . ($_SESSION['username'] ?? '?'));
     echo json_encode(['status' => 'success']);
+    exit;
+}
+
+elseif ($action == 'upload_logo') {
+    // Ganti logo aplikasi (hanya Super Admin, via Kelola Admin)
+    if (empty($_FILES['logo']) || $_FILES['logo']['error'] !== UPLOAD_ERR_OK) {
+        echo json_encode(['status' => 'error', 'message' => 'Pilih file logo terlebih dahulu.']);
+        exit;
+    }
+    $f = $_FILES['logo'];
+    if ($f['size'] > 3 * 1024 * 1024) {
+        echo json_encode(['status' => 'error', 'message' => 'Ukuran file maksimal 3 MB.']);
+        exit;
+    }
+    // Validasi MIME asli (bukan hanya ekstensi)
+    $finfo = new finfo(FILEINFO_MIME_TYPE);
+    $mime = $finfo->file($f['tmp_name']);
+    $allowed = ['image/png', 'image/jpeg', 'image/webp'];
+    if (!in_array($mime, $allowed, true)) {
+        echo json_encode(['status' => 'error', 'message' => 'Format tidak didukung (PNG/JPG/WEBP saja).']);
+        exit;
+    }
+
+    $logoDir = dirname(__DIR__) . '/img';
+    if (!is_dir($logoDir)) { @mkdir($logoDir, 0755, true); }
+    $target = $logoDir . '/logo.png';
+
+    // Backup logo lama bila ada
+    if (is_file($target)) {
+        @copy($target, $logoDir . '/logo.backup.png');
+    }
+
+    if (move_uploaded_file($f['tmp_name'], $target)) {
+        // Normalisasi: pastikan tersimpan sebagai PNG bila aslinya bukan PNG? Biarkan sesuai MIME; browser merender dengan aman.
+        addAudit($conn, 'GANTI_LOGO', 'Logo aplikasi diganti (' . $mime . ', ' . round($f['size']/1024) . ' KB)');
+        sendTelegram($conn, "🎨 Logo Aplikasi Diganti\n━━━━━━━━━━━━━━━━\n👨‍💼 Oleh : " . ($_SESSION['username'] ?? '?'));
+        echo json_encode(['status' => 'success', 'message' => 'Logo berhasil diganti!']);
+    } else {
+        echo json_encode(['status' => 'error', 'message' => 'Gagal menyimpan file logo.']);
+    }
     exit;
 }
 

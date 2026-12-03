@@ -788,6 +788,23 @@ $default_tab = 'dashboard';
         </div>
       </div>
 
+      <!-- Logo Aplikasi (khusus Super Admin) -->
+      <div class="card superadmin-only" style="border-left: 4px solid #64D2FF; margin-bottom:16px;">
+        <div class="card-header"><span class="card-title" style="color:#64D2FF;"><i class="fa-solid fa-image"></i> Logo Aplikasi</span></div>
+        <div style="display:flex; align-items:center; gap:16px; flex-wrap:wrap;">
+          <div style="width:130px; height:60px; border-radius:10px; background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.1); display:flex; align-items:center; justify-content:center; overflow:hidden;">
+            <img id="logo-preview" src="img/logo.png?ts=<?php echo filemtime('img/logo.png'); ?>" alt="Logo" style="max-width:120px; max-height:52px; object-fit:contain;">
+          </div>
+          <div style="flex:1; min-width:220px;">
+            <p class="hint" style="margin:0 0 8px;"><i class="fa-solid fa-circle-info"></i> Ganti logo yang tampil di sidebar & halaman login. Format PNG / JPG / WEBP, maks 3 MB. Logo lama otomatis dicadangkan sebagai <code>logo.backup.png</code>.</p>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+              <input type="file" id="logo-file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp" style="flex:1; min-width:200px; padding:8px;">
+              <button class="btn btn-emerald" onclick="uploadLogo()"><i class="fa-solid fa-upload"></i> Ganti Logo</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <!-- Koneksi Perangkat (selebar halaman) -->
       <div class="sec-label"><i class="fa-solid fa-plug"></i> Koneksi Perangkat</div>
       <div class="two-col" style="margin-bottom:16px;">
@@ -2151,6 +2168,31 @@ async function saveEditCustomerDB() {
         loadDataDB(); 
     } else { alert("Gagal simpan: " + json.message); }
   } catch (e) { alert("Error saat simpan ke API MySQL"); }
+}
+
+// ============ GANTI LOGO ============
+async function uploadLogo() {
+  const fileInput = document.getElementById('logo-file');
+  if (!fileInput || !fileInput.files || !fileInput.files[0]) { alert('Pilih file logo dulu.'); return; }
+  const file = fileInput.files[0];
+  if (file.size > 3 * 1024 * 1024) { alert('Ukuran file maksimal 3 MB.'); return; }
+  const okType = ['image/png', 'image/jpeg', 'image/webp'];
+  if (okType.indexOf(file.type) === -1) { alert('Format tidak didukung (PNG/JPG/WEBP saja).'); return; }
+
+  const fd = new FormData();
+  fd.append('logo', file);
+  try {
+    const res = await fetch('api.php?action=upload_logo', { method: 'POST', body: fd });
+    const j = await res.json();
+    if (j.status === 'success') {
+      showToast('Logo berhasil diganti!');
+      const prev = document.getElementById('logo-preview');
+      if (prev) prev.src = 'img/logo.png?ts=' + Date.now();
+      setTimeout(() => location.reload(), 800);
+    } else {
+      alert('Gagal: ' + j.message);
+    }
+  } catch(e) { alert('Error: ' + e); }
 }
 
 // Konfigurasi OLT & MikroTik Settings
