@@ -35,3 +35,14 @@ Dashboard operasional ISP (monitoring OLT ZTE C320 + MikroTik PPPoE, manajemen p
 - Restart MySQL bila koneksi ditolak: `C:\xampp\mysql_start.bat`.
 - Koordinat default peta: Gili Trawangan (-8.348, 116.039723), zoom 14.5.
 - Sesi PPPoE bisa tertahan berhari-hari (topologi via OLT) — verifikasi akurat via deep check OLT.
+
+## Riwayat Percakapan (arsip Kilo Code)
+Semua sesi pengembangan sebelumnya diarsipkan di:
+`C:\Users\zorotamiya\kilo-migrasi\supernova\`
+
+- `INDEX.md` — daftar sesi (7 sesi + 1 subagent, ±3.680 pesan).
+- Sesi terakhir & terbesar: `2026-11-27_1918_de30ea.md` (27 Nov – 3 Des, 1.144 pesan)
+  — berisi fitur terbaru (role, asset jaringan, logo, perbaikan monitoring) dan
+  pekerjaan project lain (aplikasi-klinik, tire gripper).
+- Git: `origin` = https://github.com/OhmGun/supernova-platform.git
+- `AGENTS.md` ini di-commit dan di-push ke `origin/main` pada 3 Des 2026.
